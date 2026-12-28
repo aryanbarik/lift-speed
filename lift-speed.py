@@ -33,21 +33,24 @@ if "--watch" in sys.argv:
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
     except BlockingIOError:
         sys.exit()
-    # Observe device changes only. Slider adjustments remain until reconnect.
-    with sp.Popen(["stdbuf","-oL","xinput","--list","--loop"],stdout=sp.PIPE,text=True) as events:
-        last=None
-        for line in events.stdout:
-            if "Virtual core pointer" not in line:
-                continue
-            time.sleep(0.6)
+    # Linux assigns a fresh input number on reconnect, even if X reuses its ID.
+    import glob
+    last=None
+    while True:
+        devices=tuple(sorted(glob.glob("/sys/class/input/input*")))
+        if devices!=last:
             try:
+                time.sleep(0.7)
                 i,v=receiver()
-                if i!=last:
+                node=re.search(r'Device Node .*?"(/dev/input/event[0-9]+)"',x("list-props",i))[1]
+                identity=(i,os.stat(node).st_ctime_ns)
+                if last is None or identity!=previous:
                     apply_speed(3)
-                last=i
-            except (ValueError,sp.CalledProcessError):
+                previous=identity
+                last=devices
+            except (ValueError,sp.CalledProcessError,OSError,TypeError):
                 last=None
-    sys.exit()
+        time.sleep(2)
 if "--apply" in sys.argv:
     apply_speed(3)
     sys.exit()
